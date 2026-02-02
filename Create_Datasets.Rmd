@@ -1,0 +1,205 @@
+---
+title: "Complete vs Incomplete"
+output: html_document
+date: "2026-01-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(haven)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(haven)
+library(tibble)
+library(purrr)
+library(htmltools)
+library(table1)
+```
+
+
+```{r}
+# load data sets
+
+files <- c(
+  karisma = "Datasets/Karisma.dta",
+  karma   = "Datasets/Karma.dta"
+)
+
+# read all datasets into a named list
+data_list <- map(files, read_dta, .name_repair = "unique")
+```
+
+#### Variable Tables
+
+```{r}
+#map_dfr outputs into dataframe
+#takes data list into function(df)
+#.x shows x is a variable
+# obs in Karma sometimes no descriptions
+
+var_table <- map_dfr(
+  data_list,
+  ~ tibble(
+    variable = names(.x),
+    label = map_chr(.x, ~ attr(.x, "label") %||% NA_character_)
+  ),
+  .id = "dataset"
+)
+
+var_table
+```
+
+#### Extract Complete Cases
+
+```{r}
+karisma_data <- read_dta(
+  "Datasets/Karisma.dta",
+  encoding = NULL,
+  col_select = NULL,
+  skip = 0,
+  n_max = Inf,
+  .name_repair = "unique"
+)
+
+karma_data <- read_dta(
+  "Datasets/Karma.dta",
+  encoding = NULL,
+  col_select = NULL,
+  skip = 0,
+  n_max = Inf,
+  .name_repair = "unique"
+)
+#COMPLETE CASE KARISMA BASELINE AND M6
+colnam_karisma<- c("estrone_baseline", "estsulf_baseline", "testosterone_baseline", "estrone_m6", "estsulf_m6", "testosterone_m6")
+complete_case_karisma_both <- complete.cases(karisma_data[colnam_karisma])
+sum(complete_case_karisma_both)
+
+#COMPLETE CASE KARISMA BASELINE OR M6
+colnam_karisma_baseline <- c("estrone_baseline", "estsulf_baseline", "testosterone_baseline")
+colnam_karisma_m6 <- c("estrone_m6", "estsulf_m6", "testosterone_m6")
+
+# complete at baseline OR complete at month 6
+complete_case_karisma <-
+  complete.cases(karisma_data[colnam_karisma_baseline]) |
+  complete.cases(karisma_data[colnam_karisma_m6])
+sum(complete_case_karisma)
+
+#COMPLETE CASE KARMA
+colnam_karma <-c("estrone", "estsulf", "testosterone")
+
+complete_case_karma <- complete.cases(karma_data[colnam_karma])
+sum(complete_case_karma)
+
+```
+#### Creating Table1s
+
+```{r}
+#CREATE DATAFRAMES
+
+#KARISMA
+karisma_complete <- karisma_data %>% filter(complete_case_karisma)
+#label(karisma_complete$post_menopausal) <- "Postmenopausal status"
+karisma_complete$post_menopausal <- 
+  factor(karisma_complete$post_menopausal, 
+         levels=c(0,1),
+         labels=c("Pre-menopausal", 
+                  "Post-menopausal"))
+karisma_complete$smoke <- 
+  factor(karisma_complete$smoke, 
+         levels=c(0,1,2),
+         labels=c("Never smoker", 
+                  "Former smoker",
+                  "Current smoker"))
+#rct arms: placebo, 1, 2.5, 5, 10 mg, 20mg
+karisma_complete$arm <- 
+  factor(karisma_complete$arm, 
+         levels=c(1,2,3,4,5,6), 
+         labels=c("placebo", "1 mg", "2.5 mg","5 mg","10 mg","20 mg"))
+
+label(karisma_complete$arm) <- "Arm (tamoxifen dose)"
+#label(karisma_complete$parity) <- "Parity"
+label(karisma_complete$smoke)  <- "Smoking Status"
+
+
+tab_karisma <- table1(  ~ arm + age + endoxifen_m6 + estrone_baseline + estrone_m6 + estsulf_baseline + estsulf_m6 + estradiol_baseline + estradiol_m6 + testosterone_baseline + testosterone_m6 + shbg_baseline + shbg_m6 + weight_baseline + height + bmi_baseline + parity + age_firstbirth + age_menarche + smoke + smoking_packyears + alcohol_baseline| factor(post_menopausal),karisma_complete)
+
+write.csv(karisma_complete, "Datasets/karisma_complete.csv")
+
+#save_html(tab_karisma, file = "table1_karisma.html")
+```
+
+```{r}
+#KARMA
+karma_complete <- karma_data %>% filter(complete_case_karma)
+karma_complete$post_menopausal <- 
+  factor(karma_complete$post_menopausal, 
+         levels=c(0,1),
+         labels=c("Pre-menopausal", 
+                  "Post-menopausal"))
+karma_complete$smoke <- 
+  factor(karma_complete$smoke, 
+         levels=c(0,1,2),
+         labels=c("Never smoker", 
+                  "Former smoker",
+                  "Current smoker"))
+karma_complete$bc_case <- 
+  factor(karma_complete$bc_case, 
+         levels=c(0,1),
+         labels=c("No", 
+                  "Yes"))
+
+label(karma_complete$parity) <- "Parity"
+label(karma_complete$age) <- "Age"
+label(karma_complete$smoke)  <- "Smoking Status"
+label(karma_complete$bc_case) <- "Did the woman develop breast cancer?"
+label(karma_complete$age_firstbirth) <- "Age at first birth"
+label(karma_complete$age_menarche) <- "Age at menarche"
+
+#convert to ug/ml like label says
+karma_complete$shbg <- karma_complete$shbg / 1000
+
+write.csv(karma_complete, "Datasets/karma_complete.csv")
+
+tab_karma <- table1(  ~ age + estrone + estsulf + testosterone + shbg + weight + height + bmi + parity + age_firstbirth + age_menarche + smoke + smoking_packyears + alcohol_g_week + bc_case| post_menopausal,karma_complete)
+```
+
+
+#### Putting KARISMA into long format
+
+```{r}
+# give id so you know which row belongs to which woman
+karisma_complete <- karisma_complete %>%
+  mutate(woman_id = row_number())
+
+
+karisma_long <- karisma_complete %>%
+  pivot_longer(
+    cols = c(
+      estrone_baseline, estsulf_baseline, testosterone_baseline, estradiol_baseline,  shbg_baseline,
+      estrone_m6,       estsulf_m6,       testosterone_m6, estradiol_m6, shbg_m6
+    ),
+    names_to = c(".value", "time"), #move to only estrone, estsulf, testosterone
+    names_pattern = "(.*)_(baseline|m6)"
+  )
+
+#Label
+label(karisma_long$estrone) <- "E1 (pg/ml)"
+label(karisma_long$estsulf) <- "E1S (ng/ml)"
+label(karisma_long$estradiol) <- "E2 (pg/ml)"
+label(karisma_long$testosterone) <- "Testosterone (pg/ml)"
+label(karisma_long$shbg) <- "SHBG (ug/ml)"
+
+#filter for comoplete cases
+karisma_long_complete <- karisma_long %>%
+  filter(complete.cases(estrone, estsulf, testosterone))
+
+write.csv(karisma_long_complete, "Datasets/karisma_long_complete.csv")
+
+#check
+table(table(karisma_long_complete$woman_id))
+
+```
+
+
