@@ -1,0 +1,71 @@
+---
+title: "Karisma Exploration"
+output: html_document
+date: "2026-02-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+source("functions/Exploration_functions.R")
+```
+
+```{r}
+#rename column
+karisma <- read.csv("Datasets/karisma_long_complete.csv")
+colnames(karisma)[1] <- "ID"
+
+#remove estradiol as not present in KARMA
+karisma <- remove_variables(karisma, "estradiol")
+```
+
+##Split by menopausal status
+```{r}
+karisma_pre  <- filter_menopause(karisma, "Pre-menopausal")
+karisma_post <- filter_menopause(karisma, "Post-menopausal")
+```
+
+##Missingness
+```{r}
+plot_missing_pattern(karisma_pre)
+plot_missing_pattern(karisma_post)
+```
+
+
+##Mean imputation
+```{r}
+karisma_pre  <- mean_impute(karisma_pre)
+karisma_post <- mean_impute(karisma_post)
+```
+
+##Pair plots
+```{r, include = FALSE}
+vars_to_drop <- c("ID", "woman_id", "time", "arm")
+
+ggpairs(karisma_pre %>% select(-any_of(vars_to_drop)))
+ggsave("Figures and Tables/ggpairs_karismapre_10feb.png", width = 16, height = 16, dpi = 300)
+
+ggpairs(karisma_post %>% select(-any_of(vars_to_drop)))
+ggsave("Figures and Tables/ggpairs_karismapost_10feb.png", width = 16, height = 16, dpi = 300)
+
+
+```
+
+##Hormone Plots
+```{r}
+pre_plot  <- hormone_panel(karisma_pre)
+post_plot <- hormone_panel(karisma_post)
+
+ggsave(
+  "Figures and Tables/pre_hormones_vs_E1S_10feb.png",
+  pre_plot,
+  width = 16, height = 5, dpi = 300
+)
+
+ggsave(
+  "Figures and Tables/post_hormones_vs_E1S_10feb.png",
+  post_plot,
+  width = 16, height = 5, dpi = 300
+)
+```
+
