@@ -16,7 +16,7 @@ karisma <- read.csv("Datasets/karisma_long_complete.csv")
 colnames(karisma)[1] <- "ID"
 
 #remove estradiol as not present in KARMA
-karisma <- remove_variables(karisma, "estradiol")
+#karisma <- remove_variables(karisma, "estradiol")
 ```
 
 ##Split by menopausal status
@@ -32,11 +32,20 @@ plot_missing_pattern(karisma_post)
 ```
 
 
-##Mean imputation
+##missing indicator and mean imputation
 ```{r}
-karisma_pre  <- mean_impute(karisma_pre)
-karisma_post <- mean_impute(karisma_post)
+#karisma_pre  <- mean_impute(karisma_pre)
+#karisma_post <- mean_impute(karisma_post)
+
+karisma_combined <- missing_indicator_mean_impute(karisma, "shbg")
+karisma_pre <- missing_indicator_mean_impute(karisma_pre, "shbg")
+karisma_post <- missing_indicator_mean_impute(karisma_post, "shbg")
+
+write.csv(karisma_pre, "Datasets/karisma_mi_pre.csv")
+write.csv(karisma_post, "Datasets/karisma_mi_post.csv")
+write.csv(karisma_combined, "Datasets/karisma_mi_combined.csv")
 ```
+
 
 ##Pair plots
 ```{r, include = FALSE}
