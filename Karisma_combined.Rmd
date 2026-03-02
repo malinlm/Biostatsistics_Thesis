@@ -1,0 +1,122 @@
+---
+title: "Karisma pre and post menopausal"
+output: html_document
+date: "2026-02-24"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+source("functions/Mixed_effects_modelling.R")
+```
+
+
+```{r}
+karisma_combined <- read.csv("Datasets/karisma_mi_combined.csv")
+colnames(karisma_combined)[8] <- "bmi"
+```
+
+```{r}
+baseline_combined <- baseline(karisma_combined)
+summary(baseline_combined) 
+```
+```{r}
+
+estrone_combined_forms <- test_functional_form(
+  data = karisma_combined,
+  var = "estrone",
+  adjust = c("testosterone", "shbg", "age", "bmi")
+)
+
+estrone_combined_forms$BIC
+
+core_combined <- core_lm(karisma_combined)
+summary(core_combined)
+
+BIC(core_combined)
+print(RMSE(core_combined$residuals))
+```
+splines!
+
+```{r}
+plot(karisma_combined$estrone, karisma_combined$estsulf)
+```
+
+
+```{r}
+fullmodel_combined <- full_lm_post(karisma_combined)
+summary(fullmodel_combined)
+```
+```{r}
+step_model_combined <- step_BIC_lm_post(fullmodel_combined, karisma_combined)
+summary(step_model_combined)
+BIC(step_model_combined)
+print(RMSE(step_model_combined$residuals))
+```
+
+age now very important
+
+```{r}
+vif(step_model_combined)
+```
+
+```{r}
+train_control <- trainControl(method = "cv", number = 10)
+cv_model <- train(
+  estsulf ~ ns(estrone, df=3) + testosterone + age + bmi + shbg + ns(estrone, df=3):shbg, 
+  data = karisma_combined,
+  method = "lm",
+  trControl = train_control)
+
+cv_model$results
+```
+
+```{r}
+rf_combined <- run_rf_model(karisma_combined)
+
+rf_combined$results
+rf_combined$best_tune
+rf_combined$variable_importance
+```
+
+We chose linear regression model from backwards selection and validate on KARMA:
+```{r}
+source("functions/Exploration_functions.R")
+karma_combined <- read.csv("Datasets/karma_complete.csv")
+karma_combined <- missing_indicator_mean_impute(karma_combined, "shbg")
+
+#one missing bmi - fill in with mean
+bmi_mean <- mean(karma_combined$bmi, na.rm = TRUE)
+karma_combined$bmi[is.na(karma_combined$bmi)] <- bmi_mean
+```
+
+```{r}
+plot(karma_combined$estrone, karma_combined$estsulf)
+```
+
+Predict using step_combined model and see what happens:
+```{r}
+karma_combined$predicted_estsulf <- predict(step_model_combined, newdata = karma_combined)
+
+```
+
+Performance metrics
+```{r}
+rmse_ext <- sqrt(mean((karma_combined$estsulf - karma_combined$predicted_estsulf)^2))
+rmse_ext
+
+mae_ext <- mean(abs(karma_combined$estsulf - karma_combined$predicted_estsulf))
+mae_ext
+
+```
+```{r}
+calibration_model <- lm(estsulf ~ predicted_estsulf, data = karma_combined)
+summary(calibration_model)
+```
+
+
+```{r}
+plot(karma_combined$predicted_estsulf, karma_combined$estsulf)
+abline(0, 1, col = "red")
+```
+

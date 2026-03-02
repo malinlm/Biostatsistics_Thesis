@@ -1,0 +1,173 @@
+---
+title: "Karisma Pre-menopausal"
+output: html_document
+date: "2026-02-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+source("functions/Mixed_effects_modelling.R")
+```
+
+```{r}
+karisma_pre <- read.csv("Datasets/karisma_mi_pre.csv")
+colnames(karisma_pre)[8] <- "bmi"
+
+#center age
+# intercept becomes: expected estsulf for a woman of average age, when all other predictors are 0
+#karisma_pre$age  <- scale(karisma_pre$age,  center = TRUE, scale = FALSE)
+#karisma_pre$bmi  <- scale(karisma_pre$bmi,  center = TRUE, scale = FALSE)
+#karisma_pre$estrone  <- scale(karisma_pre$estrone,  center = TRUE, scale = FALSE)
+#karisma_pre$testosterone  <- scale(karisma_pre$testosterone,  center = TRUE, scale = FALSE)
+#karisma_pre$shbg  <- scale(karisma_pre$shbg,  center = TRUE, scale = FALSE)
+```
+
+
+## Check for random effects
+
+```{r}
+baseline_pre <- baseline(karisma_pre)
+summary(baseline_pre) 
+```
+Boundary is singular = no need for random intercepts, likely because we have 547 rows from 320 women (so not many have 2 rows). We will now use linear regression insread of mixed effects modelling.
+Singular means the covariance matrix for random-effects is not full rank (can't be inverted)
+
+## Define core model
+
+```{r}
+
+estrone_pre_forms <- test_functional_form(
+  data = karisma_pre,
+  var = "estrone",
+  adjust = c("testosterone", "shbg", "age", "bmi")
+)
+
+estrone_pre_forms$BIC
+
+core_pre <- core_lm(karisma_pre)
+summary(core_pre)
+
+BIC(core_pre)
+print(RMSE(core_pre$residuals))
+```
+linear estrone is best
+
+```{r}
+plot(karisma_pre$estrone, karisma_pre$estsulf)
+```
+
+
+## Backwards selection
+
+```{r}
+#define full model
+
+fullmodel_pre <- full_lm(karisma_pre)
+summary(fullmodel_pre)
+```
+```{r}
+step_model_pre <- step_BIC_lm(fullmodel_pre, karisma_pre)
+summary(step_model_pre)
+BIC(step_model_pre)
+print(RMSE(step_model_pre$residuals))
+```
+```{r}
+# check variance inflation factors
+# measures how much the variance of an estimated regression coefficient is increased due to collinearity (multicollinearity) among predictor variables in a model
+# VIF of about 1 - no multicollinearity 
+vif(step_model_pre)
+```
+$VIF_{i} = \frac{1}{1_R_j^2}$ , $R_j$ is from regressing predictor $X_j$ on all other predictors
+
+VIFs not very high so little multlicollineary - so not useful to use ridge regression here
+Coefficient estimates should be stable and not inflated due to correlated predictors
+
+```{r}
+#check cross validated RMSE
+cv_RMSE_lm(karisma_pre)
+```
+
+## random forest regression
+```{r}
+rf_pre <- run_rf_model(karisma_pre)
+
+rf_pre$results
+rf_pre$best_tune
+rf_pre$variable_importance
+
+```
+Not as good as linear regression
+
+
+
+Check:
+1- tuning plane - justify where you search
+2 - ranger https://www.sciencedirect.com/science/article/pii/S0167947322002699 - quick an fast - ranger is faster and equally predictive compared with other implementations, making it appropriate for repeated CV and tuning in applied settings.
+3 - used permutation importance as a form of variable selection (better than Gini)
+Variable importance was quantified using permutation importance, which estimates how much model prediction accuracy decreases when each predictor is randomly permuted, thus reflecting the predictive contribution of each variable without the bias inherent to split-impurity measures (Strobl et al., 2007; Fisher et al., 2019). Permutation importance aligns with our goal of understanding the relative contribution of biological predictors to E1S concentration. FIsher: https://pmc.ncbi.nlm.nih.gov/articles/PMC8323609/, Strobl: https://link.springer.com/article/10.1186/1471-2105-8-25 
+4 - explain bootstrapping
+
+## validate final model on KARMA
+
+```{r}
+source("functions/Exploration_functions.R")
+karma_combined <- read.csv("Datasets/karma_complete.csv")
+karma_combined <- missing_indicator_mean_impute(karma_combined, "shbg")
+
+#one missing bmi - fill in with mean
+bmi_mean <- mean(karma_combined$bmi, na.rm = TRUE)
+karma_combined$bmi[is.na(karma_combined$bmi)] <- bmi_mean
+
+karma_pre <-  filter_menopause(karma_combined, "Pre-menopausal")
+```
+```{r}
+plot(karma_pre$estrone, karma_pre$estsulf)
+```
+
+```{r}
+karma_pre$predicted_estsulf <- predict(step_model_pre, newdata = karma_pre)
+```
+
+```{r}
+rmse_ext <- sqrt(mean((karma_pre$estsulf - karma_pre$predicted_estsulf)^2))
+rmse_ext
+
+mae_ext <- mean(abs(karma_pre$estsulf - karma_pre$predicted_estsulf))
+mae_ext
+```
+```{r}
+calibration_model <- lm(estsulf ~ predicted_estsulf, data = karma_pre)
+summary(calibration_model)
+```
+```{r}
+plot(karma_pre$predicted_estsulf, karma_pre$estsulf)
+abline(0, 1, col = "red")
+```
+
+## final checks
+```{r}
+summary(karisma_pre$estsulf)
+summary(karma_pre$estsulf)
+```
+
+```{r}
+cor(karma_pre$estsulf, karma_pre$predicted_estsulf)
+cor(karma_pre$estrone, karma_pre$estsulf)
+cor(karisma_pre$estrone, karisma_pre$estsulf)
+cor(karma_pre$testosterone, karma_pre$estsulf)
+cor(karisma_pre$testosterone, karisma_pre$estsulf)
+```
+
+```{r}
+summary(karisma_pre$estrone)
+summary(karma_pre$estrone)
+
+# 4
+mean(karisma_pre$age)
+mean(karma_pre$age)
+
+# 5
+range(karma_pre$predicted_estsulf)
+```
+
