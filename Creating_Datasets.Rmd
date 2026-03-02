@@ -1,0 +1,151 @@
+---
+title: "Creating Datasets"
+output: html_document
+date: "2026-02-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+source("functions/Dataset_helpers.R")
+```
+
+
+## Extract datasets
+```{r}
+files <- c(
+  karisma = "Datasets/Karisma.dta",
+  karma   = "Datasets/Karma.dta"
+)
+
+data_list <- read_datasets(files)
+var_table <- variable_table(data_list)
+```
+
+
+## Complete flags
+
+```{r}
+
+karisma_data <- read_dta(
+  "Datasets/Karisma.dta",
+  encoding = NULL,
+  col_select = NULL,
+  skip = 0,
+  n_max = Inf,
+  .name_repair = "unique"
+)
+
+karma_data <- read_dta(
+  "Datasets/Karma.dta",
+  encoding = NULL,
+  col_select = NULL,
+  skip = 0,
+  n_max = Inf,
+  .name_repair = "unique"
+)
+
+karisma_complete_flag <- complete_either(
+  karisma_data,
+  c("estrone_baseline", "estsulf_baseline", "testosterone_baseline"),
+  c("estrone_m6", "estsulf_m6", "testosterone_m6")
+)
+
+karma_complete_flag <- complete_any(
+  karma_data,
+  c("estrone", "estsulf", "testosterone")
+)
+
+#complete case counts
+length(karisma_complete_flag)
+length(karma_complete_flag)
+```
+## karisme long format
+```{r}
+karisma_long <- karisma_data %>%
+  mutate(woman_id = row_number()) %>%
+  to_long_hormones(woman_id) 
+#%>%filter(complete.cases(estrone, estsulf, testosterone))
+
+karisma_long_complete_flag <- complete_any(
+  karisma_long,
+  c("estrone", "estsulf", "testosterone")
+)
+```
+
+
+## complete cases and recoded
+```{r}
+karisma_long_complete <- karisma_long %>%
+  filter(karisma_long_complete_flag) %>%
+  recode_common() %>%
+  recode_arm()
+
+karma_complete <- karma_data %>%
+  filter(karma_complete_flag) %>%
+  recode_common()
+
+length(karisma_long_complete)
+length(karma_complete)
+```
+
+## make table1
+```{r}
+
+#first add caseinfo 
+karisma_long_caseinfo <- karisma_long %>%
+  mutate(
+    completeness = make_completeness(
+      complete_any(., c("estrone", "estsulf", "testosterone"))
+    )
+  ) %>%
+  recode_common() %>%
+  recode_arm() %>%
+  make_caseinfo_group(completeness, post_menopausal)
+
+
+karma_caseinfo <- karma_data %>%
+  mutate(
+    completeness = make_completeness(
+      complete_any(., c("estrone", "estsulf", "testosterone"))
+    )
+  ) %>%
+  recode_common() %>%
+  make_caseinfo_group(completeness, post_menopausal)
+
+label(karisma_long_caseinfo$estrone) <- "E1 (pg/ml)"
+label(karisma_long_caseinfo$estsulf) <- "E1S (ng/ml)"
+label(karisma_long_caseinfo$estradiol) <- "E2 (pg/ml)"
+label(karisma_long_caseinfo$testosterone) <- "Testosterone (pg/ml)"
+label(karisma_long_caseinfo$shbg) <- "SHBG (ug/ml)"
+
+vars_karisma <- c(
+  "arm", "age", "estrone", "estsulf", "estradiol",
+  "testosterone", "shbg", "weight", "height",
+  "bmi", "parity", "age_firstbirth",
+  "age_menarche", "smoke", "smoking_packyears",
+  "alcohol"
+)
+
+vars_karma <- c("age", "estrone", "estsulf", "testosterone", "shbg",
+    "weight", "height", "bmi", "parity", "age_firstbirth",
+    "age_menarche", "smoke", "smoking_packyears",
+    "alcohol_g_week", "bc_case" )
+
+tab_karisma_long_caseinfo <- table1_caseinfo(
+  vars = vars_karisma,
+  group_var = "group",
+  data = karisma_long_caseinfo
+)
+
+tab_karma_caseinfo <- table1_caseinfo(
+  vars = vars_karma,
+  group_var = "group",
+  data = karma_caseinfo
+)
+  
+```
+
+
+
