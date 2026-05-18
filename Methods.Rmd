@@ -1,0 +1,592 @@
+---
+title: "RF and Linear Regression"
+output: html_document
+date: "2026-03-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+source("functions/Methodos_functions.R")
+```
+
+```{r}
+karisma_comb <- read.csv("Datasets/karisma_long_complete.csv")
+```
+
+# Missing Indicator Method for baseline values
+
+```{r}
+plot_missing_pattern(karisma_comb)
+```
+
+we don't use alcohol at baseline or smoking packs per year due to likely bias, so remove those
+
+```{r}
+karisma_comb <- subset(karisma_comb, select = -c(weight,smoking_packyears, alcohol_base, endoxifen_m6))
+#smoke back to categorical 
+karisma_comb$smoke <- as.factor(karisma_comb$smoke)
+karisma_comb$post_menopausal <- as.factor(karisma_comb$post_menopausal)
+karisma_comb$parity <- as.factor(karisma_comb$parity)
+
+```
+
+Missing indicator method with mean imputation
+```{r}
+
+vars <- list("age_at_firstbirth", "parity", "smoke", "menarche_age", "bmi", "shbg")
+for (var in vars) {
+  karisma_comb <- missing_indicator_mean_impute(karisma_comb, var)
+}
+
+```
+
+split train/test
+
+```{r}
+set.seed(123) 
+
+unique_ids <- unique(karisma_comb$woman_id)
+
+#subject level split into train and test
+train_ids <- sample(unique_ids, size = 0.8 * length(unique_ids))
+
+train_data <- karisma_comb[karisma_comb$woman_id %in% train_ids, ]
+test_data  <- karisma_comb[!karisma_comb$woman_id %in% train_ids, ]
+
+train_pre <- subset(train_data, post_menopausal == "Pre-menopausal")
+test_pre <- subset(test_data, post_menopausal == "Pre-menopausal")
+
+train_post <- subset(train_data, post_menopausal == "Post-menopausal")
+test_post <- subset(test_data, post_menopausal == "Post-menopausal")
+```
+
+# Mixed-effects or linear regr
+
+```{r}
+#combined
+baseline_comb <- baseline(train_data)
+summary(baseline_comb)
+
+#pre
+baseline_pre <- baseline(train_pre)
+summary(baseline_pre)
+
+#post
+baseline_post <- baseline(train_post)
+summary(baseline_post)
+```
+```{r}
+icc(baseline_comb)
+
+icc(baseline_pre)
+
+icc(baseline_post)
+```
+
+# functional forms
+
+```{r}
+summary(train_data[, c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")])
+sd(train_data[,"estsulf"])
+summary(test_data[, c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")])
+sd(test_data[,"estsulf"])
+```
+```{r}
+summary(train_pre[, c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")])
+sd(train_pre[,"estsulf"])
+summary(train_post[, c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")])
+sd(train_post[,"estsulf"])
+```
+```{r}
+summary(test_pre[, c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")])
+sd(test_pre[,"estsulf"])
+summary(test_post[, c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")])
+sd(test_post[,"estsulf"])
+```
+# Functional Forms
+```{r}
+
+hormones <- c("estrone", "estradiol", "testos", "shbg")
+forms_combined <- best_hormone_models_bic_knots(df = train_data, response = "estsulf",
+                                        hormones = hormones, 
+                                        adjust_vars = c("age", "bmi"))
+forms_pre <- best_hormone_models_bic_knots(df = train_pre, response = "estsulf",
+                                        hormones = hormones, 
+                                        adjust_vars = c("age", "bmi"))
+forms_post <- best_hormone_models_bic_knots(df = train_post, response = "estsulf",
+                                        hormones = hormones, 
+                                        adjust_vars = c("age", "bmi"))
+
+# Best functional forms for each hormone
+forms_combined$best_forms
+forms_pre$best_forms
+forms_post$best_forms
+
+# BIC of the selected model
+forms_combined$best_bic
+forms_pre$best_bic
+forms_post$best_bic
+
+```
+
+COMBINED
+e1 - quadratic
+e2 -quadratic
+test - linear
+shbg -log
+
+PRE
+e1 - quadratic
+e2 - linear
+test - linear
+shbg - log
+
+POST
+e1 - quadratic
+e2 - quadratic
+test - linear
+shbg - linear
+
+
+# Define full models for three separate populations
+```{r}
+# knots at quartiles!
+#qs <- quantile(karisma_comb$estrone, probs = c(0.25, 0.5, 0.75), na.rm = TRUE)
+#qs <- quantile(karisma_comb$estrone, probs = c(0.33, 0.66), na.rm = TRUE)
+qs <- quantile(karisma_comb$estrone, probs = c(0.5, 0.75), na.rm = TRUE)
+qs
+
+
+full_model_comb <- fit_lm_with_interactions(
+  train_data, 
+  main_effects = c("estrone","I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "shbg", "log(shbg)", "age", "bmi",  "I(bmi^2)", "smoke", "parity", "menarche_age"),
+  interactions = c("estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol"))
+
+summary(full_model_comb)
+
+full_model_pre <- fit_lm_with_interactions(
+  train_pre, 
+  main_effects = c("estrone","I(estrone^2)", "estradiol", "testos", "shbg", "log(shbg)", "age", "bmi",  "I(bmi^2)", "smoke", "parity", "menarche_age"),
+  interactions = c("estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol"))
+
+summary(full_model_pre)
+
+full_model_post <- fit_lm_with_interactions(
+  train_post, 
+  main_effects = c("estrone","I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "shbg", "age", "bmi",  "I(bmi^2)", "smoke", "parity", "menarche_age"),
+  interactions = c("estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol"))
+
+summary(full_model_post)
+```
+
+# Backwards Elimination with BIC
+
+combined
+
+```{r}
+#, "age:I(estrone^2)", "age:I(estradiol^2)", "shbg:I(estrone^2)", "shbg:I(estradiol^2)"
+step_model_comb <- step_BIC_model(
+  full_model_comb,
+  upper_scope = c("estrone", "I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "age", "bmi", "I(bmi^2)", "shbg", "log(shbg)", "estradiol", "smoke", "parity", "menarche_age", "estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol", "shbg_missing", "bmi_missing", "menarche_age_missing", "smoke_missing","parity_missing", "age_at_first_birth_missing"),
+  lower_scope = c("estrone", "I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "shbg", "log(shbg)", "age", "bmi"),
+  data = train_data
+)
+
+summary(step_model_comb)
+
+BIC(step_model_comb)
+print(RMSE(step_model_comb$residuals))
+print(MAE(step_model_comb$residuals))
+print(MedianAE(step_model_comb$residuals))
+```
+
+pre-menopausal
+
+```{r}
+step_model_pre <- step_BIC_model(
+  full_model_pre,
+  upper_scope = c("estrone", "I(estrone^2)", "estradiol", "testos", "age", "bmi", "I(bmi^2)", "shbg", "log(shbg)", "estradiol", "smoke", "parity", "menarche_age", "estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol", "shbg_missing", "bmi_missing", "menarche_age_missing", "smoke_missing","parity_missing", "age_at_first_birth_missing"),
+  lower_scope = c("estrone", "I(estrone^2)", "estradiol", "testos", "shbg", "log(shbg)", "age", "bmi"),
+  data = train_pre
+)
+
+summary(step_model_pre)
+
+BIC(step_model_pre)
+print(RMSE(step_model_pre$residuals))
+print(MAE(step_model_pre$residuals))
+print(MedianAE(step_model_pre$residuals))
+```
+
+post-menopausal
+
+```{r}
+step_model_post <- step_BIC_model(
+  full_model_post,
+  upper_scope = c("estrone", "I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "age", "bmi", "I(bmi^2)", "shbg", "estradiol", "smoke", "parity", "menarche_age", "estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol", "shbg_missing", "bmi_missing", "menarche_age_missing", "smoke_missing","parity_missing", "age_at_first_birth_missing"),
+  lower_scope = c("estrone", "I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "shbg", "age", "bmi"),
+  data = train_post
+)
+
+summary(step_model_post)
+
+BIC(step_model_post)
+print(RMSE(step_model_post$residuals))
+print(MAE(step_model_post$residuals))
+print(MedianAE(step_model_post$residuals))
+```
+
+
+# multicollinearity check
+```{r}
+vif(step_model_comb, type= "predictor")
+vif(step_model_pre, type= "predictor")
+vif(step_model_post, type= "predictor")
+```
+
+
+# linear regression train performance
+```{r}
+train_pred <- predict(step_model_comb, newdata = train_data)
+
+# Residuals on test set
+train_residuals <- train_data$estsulf - train_pred
+
+# RMSE
+rmse_train <- sqrt(mean(train_residuals^2, na.rm = TRUE))
+
+# MAE
+mae_train<- mean(abs(train_residuals), na.rm = TRUE)
+
+# MedianAE
+medianae_train <- median(abs(train_residuals), na.rm = TRUE)
+
+# R^2
+r2_train <- 1 - sum(train_residuals^2, na.rm = TRUE) /
+                 sum((train_data$estsulf - mean(train_data$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_train
+mae_train
+medianae_train
+r2_train
+```
+
+
+# linear regression test performance
+
+Combined
+```{r}
+test_pred <- predict(step_model_comb, newdata = test_data)
+
+# Residuals on test set
+test_residuals <- test_data$estsulf - test_pred
+
+# RMSE
+rmse_test <- sqrt(mean(test_residuals^2, na.rm = TRUE))
+
+# MAE
+mae_test <- mean(abs(test_residuals), na.rm = TRUE)
+
+# MedianAE
+medianae_test <- median(abs(test_residuals), na.rm = TRUE)
+
+# R^2
+r2_test <- 1 - sum(test_residuals^2, na.rm = TRUE) /
+                 sum((test_data$estsulf - mean(test_data$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_test
+mae_test
+medianae_test
+r2_test
+```
+```{r}
+test_pred <- predict(step_model_pre, newdata = test_pre)
+
+# Residuals on test set
+test_residuals <- test_pre$estsulf - test_pred
+
+# RMSE
+rmse_test <- sqrt(mean(test_residuals^2, na.rm = TRUE))
+
+# MAE
+mae_test <- mean(abs(test_residuals), na.rm = TRUE)
+
+# MedianAE
+medianae_test <- median(abs(test_residuals), na.rm = TRUE)
+
+# R^2
+r2_test <- 1 - sum(test_residuals^2, na.rm = TRUE) /
+                 sum((test_pre$estsulf - mean(test_pre$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_test
+mae_test
+medianae_test
+r2_test
+```
+```{r}
+test_pred <- predict(step_model_post, newdata = test_post)
+
+# Residuals on test set
+test_residuals <- test_post$estsulf - test_pred
+
+# RMSE
+rmse_test <- sqrt(mean(test_residuals^2, na.rm = TRUE))
+
+# MAE
+mae_test <- mean(abs(test_residuals), na.rm = TRUE)
+
+# MedianAE
+medianae_test <- median(abs(test_residuals), na.rm = TRUE)
+
+# R^2
+r2_test <- 1 - sum(test_residuals^2, na.rm = TRUE) /
+                 sum((test_pre$estsulf - mean(test_post$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_test
+mae_test
+medianae_test
+r2_test
+```
+
+# Run RF regression on three separate populations
+
+```{r}
+rf_comb <- run_rf_model(train_data)
+
+rf_comb$results
+rf_comb$best_tune
+rf_comb$variable_importance
+```
+```{r}
+rf_pre <- run_rf_model(train_pre)
+
+rf_pre$results
+rf_pre$best_tune
+rf_pre$variable_importance
+```
+```{r}
+rf_post <- run_rf_model(train_post)
+
+rf_post$results
+rf_post$best_tune
+rf_post$variable_importance
+```
+
+get train performance metrics by predicting on all training set
+
+```{r}
+train_pred_rf <- predict(rf_pre$model, newdata = train_pre)
+
+# Residuals
+train_residuals_rf <- train_pre$estsulf - train_pred_rf
+
+# RMSE
+rmse_rf <- sqrt(mean(train_residuals_rf^2, na.rm = TRUE))
+
+# MAE
+mae_rf <- mean(abs(train_residuals_rf), na.rm = TRUE)
+
+# MedianAE
+medianae_rf <- median(abs(train_residuals_rf), na.rm = TRUE)
+
+# R-squared
+r2_rf <- 1 - sum(train_residuals_rf^2, na.rm = TRUE) /
+               sum((train_pre$estsulf - mean(train_pre$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_rf
+mae_rf
+medianae_rf
+r2_rf
+```
+```{r}
+train_pred_rf <- predict(rf_post$model, newdata = train_post)
+
+# Residuals
+train_residuals_rf <- train_post$estsulf - train_pred_rf
+
+# RMSE
+rmse_rf <- sqrt(mean(train_residuals_rf^2, na.rm = TRUE))
+
+# MAE
+mae_rf <- mean(abs(train_residuals_rf), na.rm = TRUE)
+
+# MedianAE
+medianae_rf <- median(abs(train_residuals_rf), na.rm = TRUE)
+
+# R-squared
+r2_rf <- 1 - sum(train_residuals_rf^2, na.rm = TRUE) /
+               sum((train_post$estsulf - mean(train_post$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_rf
+mae_rf
+medianae_rf
+r2_rf
+```
+
+on test
+
+```{r}
+test_pred_rf <- predict(rf_comb$model, newdata = test_data)
+
+# Residuals
+test_residuals_rf <- test_data$estsulf - test_pred_rf
+
+# RMSE
+rmse_rf <- sqrt(mean(test_residuals_rf^2, na.rm = TRUE))
+
+# MAE
+mae_rf <- mean(abs(test_residuals_rf), na.rm = TRUE)
+
+# MedianAE
+medianae_rf <- median(abs(test_residuals_rf), na.rm = TRUE)
+
+# R-squared
+r2_rf <- 1 - sum(test_residuals_rf^2, na.rm = TRUE) /
+               sum((test_data$estsulf - mean(test_data$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_rf
+mae_rf
+medianae_rf
+r2_rf
+```
+
+```{r}
+test_pred_rf <- predict(rf_pre$model, newdata = test_pre)
+
+# Residuals
+test_residuals_rf <- test_pre$estsulf - test_pred_rf
+
+# RMSE
+rmse_rf <- sqrt(mean(test_residuals_rf^2, na.rm = TRUE))
+
+# MAE
+mae_rf <- mean(abs(test_residuals_rf), na.rm = TRUE)
+
+# MedianAE
+medianae_rf <- median(abs(test_residuals_rf), na.rm = TRUE)
+
+# R-squared
+r2_rf <- 1 - sum(test_residuals_rf^2, na.rm = TRUE) /
+               sum((test_pre$estsulf - mean(test_pre$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_rf
+mae_rf
+medianae_rf
+r2_rf
+```
+```{r}
+test_pred_rf <- predict(rf_post$model, newdata = test_post)
+
+# Residuals
+test_residuals_rf <- test_post$estsulf - test_pred_rf
+
+# RMSE
+rmse_rf <- sqrt(mean(test_residuals_rf^2, na.rm = TRUE))
+
+# MAE
+mae_rf <- mean(abs(test_residuals_rf), na.rm = TRUE)
+
+# MedianAE
+medianae_rf <- median(abs(test_residuals_rf), na.rm = TRUE)
+
+# R-squared
+r2_rf <- 1 - sum(test_residuals_rf^2, na.rm = TRUE) /
+               sum((test_post$estsulf - mean(test_post$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+
+rmse_rf
+mae_rf
+medianae_rf
+r2_rf
+```
+
+# Final train/test performance summaries
+```{r}
+get_metrics <- function(model, data) {
+  pred <- predict(model, newdata = data)
+  residuals <- data$estsulf - pred
+  
+  rmse <- sqrt(mean(residuals^2, na.rm = TRUE))
+  mae <- mean(abs(residuals), na.rm = TRUE)
+  medianae <- median(abs(residuals), na.rm = TRUE)
+  r2 <- 1 - sum(residuals^2, na.rm = TRUE) /
+             sum((data$estsulf - mean(data$estsulf, na.rm = TRUE))^2, na.rm = TRUE)
+  
+  return(data.frame(
+    RMSE = rmse,
+    MAE = mae,
+    MedianAE = medianae,
+    R2 = r2
+  ))
+}
+```
+
+RF regression
+
+```{r}
+# Training
+train_comb_metrics <- get_metrics(rf_comb$model, train_data)
+train_pre_metrics  <- get_metrics(rf_pre$model, train_pre)
+train_post_metrics <- get_metrics(rf_post$model, train_post)
+
+# Test
+test_comb_metrics <- get_metrics(rf_comb$model, test_data)
+test_pre_metrics  <- get_metrics(rf_pre$model, test_pre)
+test_post_metrics <- get_metrics(rf_post$model, test_post)
+```
+
+```{r}
+results_table <- rbind(
+  cbind(Model = "RF", Population = "Combined", 
+        Dataset = "Train", train_comb_metrics),
+  cbind(Model = "RF", Population = "Combined", 
+        Dataset = "Test", test_comb_metrics),
+  
+  cbind(Model = "RF", Population = "Premenopausal", 
+        Dataset = "Train", train_pre_metrics),
+  cbind(Model = "RF", Population = "Premenopausal", 
+        Dataset = "Test", test_pre_metrics),
+  
+  cbind(Model = "RF", Population = "Postmenopausal", 
+        Dataset = "Train", train_post_metrics),
+  cbind(Model = "RF", Population = "Postmenopausal", 
+        Dataset = "Test", test_post_metrics)
+)
+results_table
+```
+
+Linear regression
+
+
+```{r}
+# Training
+train_comb_metrics <- get_metrics(step_model_comb, train_data)
+train_pre_metrics  <- get_metrics(step_model_pre, train_pre)
+train_post_metrics <- get_metrics(step_model_post, train_post)
+
+# Test
+test_comb_metrics <- get_metrics(step_model_comb, test_data)
+test_pre_metrics  <- get_metrics(step_model_pre, test_pre)
+test_post_metrics <- get_metrics(step_model_post, test_post)
+```
+
+
+```{r}
+results_table <- rbind(
+  cbind(Model = "Linreg", Population = "Combined", 
+        Dataset = "Train", train_comb_metrics),
+  cbind(Model = "Linreg", Population = "Combined", 
+        Dataset = "Test", test_comb_metrics),
+  
+  cbind(Model = "Linreg", Population = "Premenopausal", 
+        Dataset = "Train", train_pre_metrics),
+  cbind(Model = "Linreg", Population = "Premenopausal", 
+        Dataset = "Test", test_pre_metrics),
+  
+  cbind(Model = "Linreg", Population = "Postmenopausal", 
+        Dataset = "Train", train_post_metrics),
+  cbind(Model = "Linreg", Population = "Postmenopausal", 
+        Dataset = "Test", test_post_metrics)
+)
+results_table
+```
+
