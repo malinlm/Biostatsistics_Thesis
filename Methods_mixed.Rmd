@@ -1,0 +1,243 @@
+---
+title: "Methods_mixed"
+output: html_document
+date: "2026-05-16"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+source("functions/methods_mixed.R")
+```
+
+
+```{r}
+karisma_comb <- read.csv("Datasets/karisma_long_complete.csv")
+```
+
+```{r}
+karisma_comb <- subset(karisma_comb, select = -c(weight,smoking_packyears, alcohol_base, endoxifen_m6))
+#smoke back to categorical 
+karisma_comb$smoke <- as.factor(karisma_comb$smoke)
+karisma_comb$post_menopausal <- as.factor(karisma_comb$post_menopausal)
+karisma_comb$parity <- as.factor(karisma_comb$parity)
+
+```
+
+Missing indicator method with mean imputation
+```{r}
+
+vars <- list("age_at_firstbirth", "parity", "smoke", "menarche_age", "bmi", "shbg")
+for (var in vars) {
+  karisma_comb <- missing_indicator_impute(karisma_comb, var)
+}
+
+```
+
+train/test
+```{r}
+set.seed(123) 
+
+unique_ids <- unique(karisma_comb$woman_id)
+
+#subject level split into train and test
+train_ids <- sample(unique_ids, size = 0.8 * length(unique_ids))
+
+train_data <- karisma_comb[karisma_comb$woman_id %in% train_ids, ]
+test_data  <- karisma_comb[!karisma_comb$woman_id %in% train_ids, ]
+
+train_pre <- subset(train_data, post_menopausal == "Pre-menopausal")
+test_pre <- subset(test_data, post_menopausal == "Pre-menopausal")
+
+train_post <- subset(train_data, post_menopausal == "Post-menopausal")
+test_post <- subset(test_data, post_menopausal == "Post-menopausal")
+```
+
+
+```{r}
+vars <- c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")
+
+sd_train <- sapply(train_data[, vars], sd, na.rm = TRUE)
+sd_test  <- sapply(test_data[, vars], sd, na.rm = TRUE)
+
+sd_train
+sd_test
+```
+```{r}
+vars <- c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")
+
+sd_train <- sapply(train_pre[, vars], sd, na.rm = TRUE)
+sd_test  <- sapply(test_pre[, vars], sd, na.rm = TRUE)
+
+sd_train
+sd_test
+```
+```{r}
+vars <- c("estsulf", "estrone", "estradiol", "testos", "shbg", "age", "bmi")
+
+sd_train <- sapply(train_post[, vars], sd, na.rm = TRUE)
+sd_test  <- sapply(test_post[, vars], sd, na.rm = TRUE)
+
+sd_train
+sd_test
+```
+
+
+```{r}
+#combined
+print("comb")
+baseline_comb <- baseline(train_data)
+summary(baseline_comb)
+
+#pre
+print("pre")
+baseline_pre <- baseline(train_pre)
+summary(baseline_pre)
+
+#post
+print("post")
+baseline_post <- baseline(train_post)
+summary(baseline_post)
+```
+
+# ICC of baseline
+```{r}
+icc(baseline_comb)
+
+icc(baseline_pre)
+
+icc(baseline_post)
+```
+
+# functional forms hormones
+
+```{r}
+
+hormones <- c("estrone", "estradiol", "testos", "shbg")
+forms_combined <- best_hormone_models_bic_knots(df = train_data, response = "estsulf",
+                                        hormones = hormones, 
+                                        adjust_vars = c("age", "bmi"))
+forms_pre <- best_hormone_models_bic_knots(df = train_pre, response = "estsulf",
+                                        hormones = hormones, 
+                                        adjust_vars = c("age", "bmi"))
+forms_post <- best_hormone_models_bic_knots(df = train_post, response = "estsulf",
+                                        hormones = hormones, 
+                                        adjust_vars = c("age", "bmi"))
+
+# Best functional forms for each hormone
+forms_combined$best_forms
+forms_pre$best_forms
+forms_post$best_forms
+
+# BIC of the selected model
+forms_combined$best_bic
+forms_pre$best_bic
+forms_post$best_bic
+
+```
+
+# define full models
+
+```{r}
+
+full_model_comb <- fit_lmer_with_interactions(
+  train_data, 
+  main_effects = c("estrone","I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "shbg", "log(shbg)", "age", "bmi",  "I(bmi^2)", "smoke", "parity", "menarche_age"),
+  interactions = c("estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol"))
+
+summary(full_model_comb)
+
+full_model_pre <- fit_lmer_with_interactions(
+  train_pre, 
+  main_effects = c("estrone","I(estrone^2)", "estradiol", "testos", "shbg", "log(shbg)", "age", "bmi",  "I(bmi^2)", "smoke", "parity", "menarche_age"),
+  interactions = c("estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol"))
+
+summary(full_model_pre)
+
+full_model_post <- fit_lmer_with_interactions(
+  train_post, 
+  main_effects = c("estrone","I(estrone^2)", "estradiol", "I(estradiol^2)", "testos", "shbg", "age", "bmi",  "I(bmi^2)", "smoke", "parity", "menarche_age"),
+  interactions = c("estrone:shbg", "testos:shbg", "estradiol:shbg", "smoke:shbg", "age:bmi", "age:I(bmi^2)", "age:estrone", "age:estradiol"))
+
+summary(full_model_post)
+```
+
+# BE with BIC for mixed-effects
+
+```{r}
+# Run backward elimination with BIC for a mixed model
+
+
+step_model_comb <- step_BIC_mixed_model(
+  full_model = full_model_comb,
+  lower_scope = c(
+    "estrone",
+    "I(estrone^2)",
+    "estradiol",
+    "I(estradiol^2)",
+    "testos",
+    "shbg",
+    "log(shbg)",
+    "age",
+    "bmi"
+  )
+)
+
+# View final selected model
+summary(step_model_comb)
+
+# BIC of final model
+BIC(step_model_comb)
+
+# Residual-based performance measures
+res <- residuals(step_model_comb)
+
+print(RMSE(res))
+print(MAE(res))
+print(MedianAE(res))
+
+# Final fixed-effects formula
+formula(step_model_comb)
+
+# Terms retained in the final model
+attr(terms(step_model_comb), "term.labels")
+
+```
+
+```{r}
+# Run backward elimination with BIC for a mixed model
+
+
+step_model_post <- step_BIC_mixed_model(
+  full_model = full_model_post,
+  lower_scope = c(
+    "estrone",
+    "I(estrone^2)",
+    "estradiol",
+    "I(estradiol^2)",
+    "testos",
+    "shbg",
+    "age",
+    "bmi"
+  )
+)
+
+# View final selected model
+summary(step_model_post)
+
+# BIC of final model
+BIC(step_model_post)
+
+# Residual-based performance measures
+res <- residuals(step_model_post)
+
+print(RMSE(res))
+print(MAE(res))
+print(MedianAE(res))
+
+# Final fixed-effects formula
+formula(step_model_post)
+
+# Terms retained in the final model
+attr(terms(step_model_post), "term.labels")
+```
+
