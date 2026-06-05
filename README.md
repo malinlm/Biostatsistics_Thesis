@@ -16,7 +16,7 @@ This repository contains all R scripts and R Markdown files used in the thesis a
 - `simulation.Rmd`: Simulation study investigating the impact of different limit-of-detection (LOD) imputation strategies for E1 in a linear regression setting.
 
 ## Additional methodological code
-- `Confidence_ellipsoids.R` and `splineseg.R`: Supporting scripts illustrating methodological choices and auxiliary analyses used in the thesis.
+- `Confidence_ellipsoids.R` and `splineseg.R`: Supporting scripts illustrating methodological choices and example situations used in the thesis.
 
 ## Utilities
 - `functions`: Custom helper functions used across R Markdown files.
