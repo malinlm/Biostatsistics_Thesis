@@ -3,7 +3,8 @@
 This repository contains all R scripts and R Markdown files used in the thesis analyses:
 
 ## Data preparation
-- `Create_Datasets.Rmd`: Restructuring raw data into long format suitable for longitudinal analysis. The output files will be used in Methods.RMd
+- `Create_Datasets.Rmd`: Restructuring raw data into long format suitable for longitudinal analysis. The output files will be used in Methods.RMd. Additional code to generate Table one is also included.
+- `Descriptive_statistics`: Initial investigation into hormone distributions and correlations.
 
 ## Exploratory analysis
 - `Karisma_exploration.Rmd`: Initial data exploration and generation of descriptive statistics and figures.
