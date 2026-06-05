@@ -1,0 +1,137 @@
+---
+title: "Descriptive stats"
+output: html_document
+date: "2026-03-09"
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(haven)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(haven)
+library(tibble)
+library(purrr)
+library(htmltools)
+library(table1)
+
+knitr::opts_chunk$set(echo = TRUE)
+source("functions/descriptive_statistics.R")
+```
+
+```{r}
+data <- load_data(
+  "Datasets/karisma_long_complete.csv",
+  "Datasets/karma_complete.csv"
+)
+```
+
+```{r}
+#load variables
+
+hormones <- c(
+  "estsulf",
+  "estrone",
+  "testosterone",
+  "SHBG"
+)
+
+covariates <- c(
+  "age",
+  "BMI",
+  "smoke",
+  "parity",
+  "age_menarche"
+)
+```
+
+```{r}
+p1 <- hormone_boxplots(data, "estsulf")
+p2 <- hormone_boxplots(data, "estrone")
+p3 <- hormone_boxplots(data, "testosterone")
+p4 <- hormone_boxplots(data, "shbg")
+
+hormone_boxplot_panel <- (p1 | p2) / (p3 | p4)
+
+ggsave(
+  filename = "Descriptive_stats/hormone_boxplots.png",
+  plot = hormone_boxplot_panel,
+  width = 15,
+  height = 10,
+  dpi = 300
+)
+
+```
+
+```{r}
+p1 <- hormone_density(data, "estsulf")
+p2 <- hormone_density(data, "estrone")
+p3 <- hormone_density(data, "testosterone")
+p4 <- hormone_density(data, "shbg")
+
+hormone_density_panel <- (p1 | p2) / (p3 | p4)
+
+ggsave(
+  filename = "Descriptive_stats/hormone_density.png",
+  plot = hormone_density_panel,
+  width = 15,
+  height = 10,
+  dpi = 300
+)
+```
+
+```{r}
+hormone_pairs(
+  data,
+  c("estsulf","estrone","testosterone","shbg","age","bmi")
+)
+```
+```{r}
+pairs_plots <- hormone_pairs_new(
+  data,
+  c("estsulf","estrone","testosterone","shbg","age","bmi")
+)
+pairs_plots
+
+png("Descriptive_stats/pairs_karisma.png", width = 3000, height = 3000, res = 300)
+print(pairs_plots$karisma_pairs)
+dev.off()
+
+png("Descriptive_stats/pairs_karma.png", width = 3000, height = 3000, res = 300)
+print(pairs_plots$karma_pairs)
+dev.off()
+
+
+```
+
+```{r}
+p1 <- scatter_vs_outcome(data, "estrone", "estsulf")
+p2 <- scatter_vs_outcome(data, "testosterone", "estsulf")
+p3 <- scatter_vs_outcome(data, "shbg", "estsulf")
+p4 <- scatter_vs_outcome(data, "age", "estsulf")
+p5 <- scatter_vs_outcome(data, "bmi", "estsulf")
+
+scatter_panel <- (p1 | p2 | p3) / (p4 | p5)
+
+scatter_panel
+
+ggsave(
+  "Descriptive_stats/scatter_hormones_vs_estsulf.png",
+  plot = scatter_panel,
+  width = 15,
+  height = 5,
+  dpi = 300
+)
+```
+
+```{r}
+plot_missing_pattern(data, by_study = TRUE)
+```
+
+```{r}
+predictor_figure <- explore_predictors(data)
+
+predictor_figure
+```
+
